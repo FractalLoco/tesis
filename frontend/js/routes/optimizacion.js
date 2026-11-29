@@ -134,9 +134,9 @@ function pintarResultado(r, sql) {
   const a = r.analisis || {};
   const ml = r.recomendacion_ml || {};
   const pasos = a.arbol ? pasosDelPlan(a.arbol) : [];
-  // En modo demo no hay V2 ni V3 (null); undefined = todavía calculando.
+  // En modo demo no hay V3 (null); undefined = todavía calculando.
   const sinCalculo = esDemo() ? null : undefined;
-  estado = { sql, v1: ml, v2: sinCalculo, v3: sinCalculo };
+  estado = { sql, v1: ml, v3: sinCalculo };
   // A la vista solo el resultado; lo técnico queda en una sección cerrada.
   $("op-resultado").innerHTML = `
     <div class="sub-titulo">Resultado</div>
@@ -171,11 +171,6 @@ function pintarResultado(r, sql) {
         <span class="ver-res">${esc(resumenV1(ml))}</span></summary>
       <div class="ver-cuerpo">${ml.disponible ? bloqueML(ml) : '<span class="muted">Modelo no disponible.</span>'}</div>
     </details>
-    <details class="version" id="v2">
-      <summary><span class="ver-tag">V2</span><span class="ver-nombre">Índices recomendados por el modelo</span>
-        <span class="ver-res" id="v2-res">${esDemo() ? "no disponible en modo demo" : "calculando…"}</span></summary>
-      <div class="ver-cuerpo" id="v2-cuerpo"></div>
-    </details>
     <details class="version" id="v3">
       <summary><span class="ver-tag">V3</span><span class="ver-nombre">Índices y plan juntos (base gemela)</span>
         <span class="ver-res" id="v3-res">${esDemo() ? "no disponible en modo demo" : "calculando…"}</span></summary>
@@ -188,31 +183,21 @@ function pintarResultado(r, sql) {
   if (!esDemo()) cargarVersiones(sql);
 }
 
-// Lo que va en la caja "Consulta optimizada". Prioridad: la V3 (índices y plan
-// elegidos juntos); si no está, los índices de la V2 más el plan de la V1.
+// Lo que va en la caja "Consulta optimizada": la versión más rápida (V1 o V3).
+// Los índices por sí solos están en la pantalla Predicción de índice.
 let estado = {};
 
 const original = () => `${estado.sql.replace(/;\s*$/, "")};`;
-const conIndices = (indices, consulta) => (indices.length
-  ? ["-- Índices recomendados (se crean una sola vez)", ...indices, "", consulta].join("\n")
-  : consulta);
 const nombresIdx = (lista) => lista.map((i) => `${i.tabla}.${i.columna}`).join(", ");
 
 // Una fila por versión con su mejora estimada. undefined = todavía calculando.
 function versiones() {
-  const { v1, v2, v3 } = estado;
+  const { v1, v3 } = estado;
   const filas = [{ id: "tu", nombre: "Tu consulta", mejora: 0, sql: original(), porque: "tal como la escribiste" }];
   if (v1?.aplica) {
     const cambia = !v1.mejor_es_actual;
     filas.push({ id: "v1", nombre: "Cambiar el orden de las tablas (V1)", corto: "V1", mejora: cambia ? v1.mejora_pct : 0, sql: v1.sql_optimizado,
       porque: cambia ? "PostgreSQL leerá las tablas en otro orden" : "PostgreSQL ya las lee en el mejor orden" });
-  }
-  if (v2 === undefined) filas.push({ id: "v2", nombre: "Crear índices (V2)", pendiente: true });
-  else if (v2?.disponible) {
-    const recom = v2.candidatos.filter((c) => c.recomendado);
-    filas.push({ id: "v2", nombre: "Crear índices (V2)", corto: "V2", mejora: recom.length ? v2.mejora_pct : 0,
-      sql: conIndices(v2.indices_sql, original()),
-      porque: recom.length ? `crea ${recom.length === 1 ? "el índice" : "los índices"} ${nombresIdx(recom)}` : "ningún índice vale la pena" });
   }
   if (v3 === undefined) filas.push({ id: "v3", nombre: "Crear índices y ajustar el plan (V3)", pendiente: true });
   else if (v3?.disponible) {
@@ -224,8 +209,8 @@ function versiones() {
       porque: cambia ? partes.join(" y ") : "no hace falta cambiar nada" });
   }
   // Base común: el tiempo estimado de tu consulta con el mismo modelo de planes.
-  const base = [v2, v1, v3].find((v) => v?.tiempo_actual_ms > 0)?.tiempo_actual_ms ?? null;
-  const prioridad = { v3: 0, v2: 1, v1: 2, tu: 3 };
+  const base = [v1, v3].find((v) => v?.tiempo_actual_ms > 0)?.tiempo_actual_ms ?? null;
+  const prioridad = { v3: 0, v1: 1, tu: 2 };
   return filas.map((f) => ({ ...f, ms: f.pendiente || base == null ? null : base * (1 - Math.max(0, f.mejora) / 100) }))
     .sort((a, b) => (a.pendiente - b.pendiente) || ((a.ms ?? 0) - (b.ms ?? 0)) || (prioridad[a.id] - prioridad[b.id]));
 }
@@ -238,7 +223,7 @@ function sqlOptimizado() {
 
 function tituloOptimizado() {
   const g = ganadora();
-  const espera = estado.v2 === undefined || estado.v3 === undefined ? " · afinando…" : "";
+  const espera = estado.v3 === undefined ? " · afinando…" : "";
   if (!g || g.id === "tu" || !(g.mejora > 0)) return `Tu consulta ya está bien: el modelo no encontró nada que la mejore${espera}`;
   return `${g.nombre} · ${num(g.mejora)} % más rápido (estimado)${espera}`;
 }
@@ -295,8 +280,8 @@ function resumenV1(ml) {
   return ml.mejor_es_actual ? "se mantiene el plan de PostgreSQL" : `${num(ml.mejora_pct)} % más rápido (estimado)`;
 }
 
-// V2 y V3 se piden apenas termina el análisis. La V3 puede demorar la primera vez
-// (arma la base gemela); mientras tanto la caja muestra lo de V1 y V2.
+// La V3 se pide apenas termina el análisis. Puede demorar la primera vez
+// (arma la base gemela); mientras tanto la caja muestra lo de la V1.
 function cargarVersiones(sql) {
   const token = vigencia;
   const fallo = (id) => (err) => {
@@ -306,9 +291,6 @@ function cargarVersiones(sql) {
     estado[id] = null;
     refrescarOptimizado();
   };
-  api.version2(sql)
-    .then((r) => { if (token === vigencia) { estado.v2 = r; pintarV2(r); refrescarOptimizado(); } })
-    .catch(fallo("v2"));
   const pedirV3 = (reconstruir) => {
     $("v3-res").textContent = reconstruir ? "armando la base gemela de nuevo…" : "calculando… (la primera vez arma la base gemela)";
     $("v3-cuerpo").innerHTML = "";
@@ -324,35 +306,6 @@ const ms = (v) => `${num(v)} <small>ms</small>`;
 function noDisponible(id, r) {
   $(`${id}-res`).textContent = "no disponible";
   $(`${id}-cuerpo`).innerHTML = `<div class="recom-pendiente"><span class="muted">${esc(r.motivo || "Faltan los modelos en ml/.")}</span></div>`;
-}
-
-function pintarV2(r) {
-  if (!r.disponible) return noDisponible("v2", r);
-  const recomendados = r.candidatos.filter((c) => c.recomendado);
-  $("v2-res").textContent = recomendados.length
-    ? `${recomendados.length} ${recomendados.length === 1 ? "índice" : "índices"} · ${num(r.mejora_pct)} % más rápido (estimado)`
-    : (r.candidatos.length ? "ningún índice vale la pena" : "no hay columnas candidatas");
-  const filas = r.candidatos.map((c) => `
-    <tr class="${c.recomendado ? "ver-elegido" : ""}">
-      <td>${c.recomendado ? "✔" : ""}</td>
-      <td><code>${esc(c.tabla)}.${esc(c.columna)}</code></td>
-      <td>${c.uso === "filtro" ? "filtro (WHERE)" : "unión (JOIN)"}</td>
-      <td>${num(c.mejora_pct)} %</td>
-      <td>${num(c.mb)} MB</td>
-      <td title="${esc(c.sql_sugerido)}"><code>${esc(c.sql_sugerido)}</code></td>
-    </tr>`).join("");
-  $("v2-cuerpo").innerHTML = `
-    <div class="stats-grid">
-      <div class="stat-card"><div class="stat-label">Tiempo estimado actual</div><div class="stat-value">${ms(r.tiempo_actual_ms)}</div></div>
-      <div class="stat-card"><div class="stat-label">Con los índices recomendados</div><div class="stat-value">${ms(r.tiempo_con_indices_ms)}</div></div>
-      <div class="stat-card"><div class="stat-label">Espacio de los índices</div><div class="stat-value">${num(r.mb_recomendados)} <small>MB aprox.</small></div></div>
-    </div>
-    ${r.candidatos.length ? `<div class="tabla-wrap ver-tabla"><table class="data">
-      <thead><tr><th></th><th>Columna</th><th>Se usa en</th><th>Mejora predicha</th><th>Tamaño aprox.</th><th>SQL</th></tr></thead>
-      <tbody>${filas}</tbody></table></div>`
-      : '<div class="empty">La consulta no tiene columnas sin índice en filtros o uniones.</div>'}
-    <p class="muted mini">El modelo predice cuánto mejora la consulta con cada índice. Se recomiendan los que mejoran
-      más de 10 %. La consulta no se ejecuta.</p>`;
 }
 
 function pintarV3(r, pedirV3) {
