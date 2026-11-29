@@ -2,7 +2,7 @@ import * as api from "../core/api.js";
 import { obtener as sesionActual, esDemo } from "../core/session.js";
 import { analizarDemo } from "../core/demo.js";
 import * as historial from "../core/historial.js";
-import { $, activarCopiar, cajaError, cajaSQL, esc } from "../core/util.js";
+import { $, activarCopiar, cajaError, cajaSQL, copiar, esc } from "../core/util.js";
 
 const TIPO = "optimizacion";
 // Ejemplo según la base: en modo demo usa sus tablas inventadas; con una base
@@ -134,11 +134,17 @@ function pintarResultado(r, sql) {
   const a = r.analisis || {};
   const ml = r.recomendacion_ml || {};
   const pasos = a.arbol ? pasosDelPlan(a.arbol) : [];
-  estado = { sql, v1: ml, v2: undefined, v3: undefined };
+  // En modo demo no hay V2 ni V3 (null); undefined = todavía calculando.
+  const sinCalculo = esDemo() ? null : undefined;
+  estado = { sql, v1: ml, v2: sinCalculo, v3: sinCalculo };
   // A la vista solo el resultado; lo técnico queda en una sección cerrada.
   $("op-resultado").innerHTML = `
+    <div class="sub-titulo">Resultado</div>
+    <div id="op-versus" class="versus"></div>
+    <p class="muted mini">Tiempos estimados por el modelo sin ejecutar la consulta optimizada.
+      Tu consulta, ejecutada de verdad, tardó ${num(a.tiempo_real_ms)} ms.</p>
     <div class="sub-titulo">Consulta optimizada</div>
-    <p class="muted mini">Cópiala y pégala tal cual en tu cliente SQL (psql, DBeaver, pgAdmin).</p>
+    <p class="muted mini">Copia este bloque y ejecútalo en tu base (psql, DBeaver, pgAdmin).</p>
     ${cajaSQL("op-opt", sqlOptimizado(), esDemo() ? "modo demo: sin modelo" : "calculando con el modelo…")}
     <p class="muted mini">Ningún índice se crea solo: tú decides si corres el <code>CREATE INDEX</code>.</p>
     <details class="version detalle-tecnico">
@@ -178,6 +184,7 @@ function pintarResultado(r, sql) {
       </div>
     </details>`;
   activarCopiar($("op-resultado"));
+  pintarVersus();
   if (!esDemo()) cargarVersiones(sql);
 }
 
@@ -185,37 +192,101 @@ function pintarResultado(r, sql) {
 // elegidos juntos); si no está, los índices de la V2 más el plan de la V1.
 let estado = {};
 
+const original = () => `${estado.sql.replace(/;\s*$/, "")};`;
+const conIndices = (indices, consulta) => (indices.length
+  ? ["-- Índices recomendados (se crean una sola vez)", ...indices, "", consulta].join("\n")
+  : consulta);
+const nombresIdx = (lista) => lista.map((i) => `${i.tabla}.${i.columna}`).join(", ");
+
+// Una fila por versión con su mejora estimada. undefined = todavía calculando.
+function versiones() {
+  const { v1, v2, v3 } = estado;
+  const filas = [{ id: "tu", nombre: "Tu consulta", mejora: 0, sql: original(), porque: "tal como la escribiste" }];
+  if (v1?.aplica) {
+    const cambia = !v1.mejor_es_actual;
+    filas.push({ id: "v1", nombre: "Cambiar el orden de las tablas (V1)", corto: "V1", mejora: cambia ? v1.mejora_pct : 0, sql: v1.sql_optimizado,
+      porque: cambia ? "PostgreSQL leerá las tablas en otro orden" : "PostgreSQL ya las lee en el mejor orden" });
+  }
+  if (v2 === undefined) filas.push({ id: "v2", nombre: "Crear índices (V2)", pendiente: true });
+  else if (v2?.disponible) {
+    const recom = v2.candidatos.filter((c) => c.recomendado);
+    filas.push({ id: "v2", nombre: "Crear índices (V2)", corto: "V2", mejora: recom.length ? v2.mejora_pct : 0,
+      sql: conIndices(v2.indices_sql, original()),
+      porque: recom.length ? `crea ${recom.length === 1 ? "el índice" : "los índices"} ${nombresIdx(recom)}` : "ningún índice vale la pena" });
+  }
+  if (v3 === undefined) filas.push({ id: "v3", nombre: "Crear índices y ajustar el plan (V3)", pendiente: true });
+  else if (v3?.disponible) {
+    const cambia = v3.indices.length || v3.cambia_plan;
+    const partes = [];
+    if (v3.indices.length) partes.push(`crea ${v3.indices.length === 1 ? "el índice" : "los índices"} ${nombresIdx(v3.indices)}`);
+    if (v3.cambia_plan) partes.push("cambia el plan");
+    filas.push({ id: "v3", nombre: "Crear índices y ajustar el plan (V3)", corto: "V3", mejora: cambia ? v3.mejora_pct : 0, sql: v3.sql_optimizado,
+      porque: cambia ? partes.join(" y ") : "no hace falta cambiar nada" });
+  }
+  // Base común: el tiempo estimado de tu consulta con el mismo modelo de planes.
+  const base = [v2, v1, v3].find((v) => v?.tiempo_actual_ms > 0)?.tiempo_actual_ms ?? null;
+  const prioridad = { v3: 0, v2: 1, v1: 2, tu: 3 };
+  return filas.map((f) => ({ ...f, ms: f.pendiente || base == null ? null : base * (1 - Math.max(0, f.mejora) / 100) }))
+    .sort((a, b) => (a.pendiente - b.pendiente) || ((a.ms ?? 0) - (b.ms ?? 0)) || (prioridad[a.id] - prioridad[b.id]));
+}
+
+const ganadora = () => versiones().find((f) => !f.pendiente);
+
 function sqlOptimizado() {
-  const { sql, v1, v2, v3 } = estado;
-  if (v3?.disponible) return v3.sql_optimizado;
-  const indices = v2?.disponible ? v2.indices_sql : [];
-  const consulta = v1?.sql_optimizado || `${sql.replace(/;\s*$/, "")};`;
-  return indices.length
-    ? ["-- Índices recomendados (se crean una sola vez)", ...indices, "", consulta].join("\n")
-    : consulta;
+  return ganadora()?.sql || original();
 }
 
 function tituloOptimizado() {
-  const { v1, v2, v3 } = estado;
-  if (v3?.disponible) {
-    return v3.indices.length || v3.cambia_plan
-      ? `Índices y plan elegidos por el modelo (V3) · ${num(v3.mejora_pct)} % más rápido (estimado)`
-      : "Tu consulta ya está bien: el modelo no encontró nada que la mejore";
-  }
-  const espera = v2 === undefined || v3 === undefined ? " · afinando…" : "";
-  const nIdx = v2?.disponible ? v2.indices_sql.length : 0;
-  const cambiaPlan = v1?.aplica && !v1.mejor_es_actual;
-  if (!nIdx && !cambiaPlan) return `Tu consulta ya está bien: el modelo no encontró nada que la mejore${espera}`;
-  const partes = [];
-  if (nIdx) partes.push(`${nIdx} ${nIdx === 1 ? "índice" : "índices"} (V2)`);
-  if (cambiaPlan) partes.push("cambio de plan (V1)");
-  return partes.join(" + ") + espera;
+  const g = ganadora();
+  const espera = estado.v2 === undefined || estado.v3 === undefined ? " · afinando…" : "";
+  if (!g || g.id === "tu" || !(g.mejora > 0)) return `Tu consulta ya está bien: el modelo no encontró nada que la mejore${espera}`;
+  return `${g.nombre} · ${num(g.mejora)} % más rápido (estimado)${espera}`;
+}
+
+// Versus: la ganadora en grande, barras solo de lo que mejora y tu consulta como referencia.
+function pintarVersus() {
+  const cont = $("op-versus");
+  if (!cont) return;
+  const filas = versiones();
+  const tu = filas.find((f) => f.id === "tu");
+  const mejoran = filas.filter((f) => !f.pendiente && f.id !== "tu" && f.mejora > 0);
+  const pendientes = filas.filter((f) => f.pendiente);
+  const sinCambio = filas.filter((f) => !f.pendiente && f.id !== "tu" && !(f.mejora > 0));
+  const g = mejoran[0];
+  const max = Math.max(tu.ms || 0, 1e-9);
+  const ancho = (f) => (f.ms == null ? 0 : Math.max(2, (f.ms / max) * 100));
+  const fila = (f, pos) => `
+    <div class="vs-fila ${f.id === "tu" ? "vs-tu" : ""} ${f === g ? "vs-gana" : ""}">
+      <span class="vs-pos">${pos}</span>
+      <div class="vs-info">
+        <div class="vs-cab"><span class="vs-nombre">${esc(f.nombre)}</span>
+          <span class="vs-dato">${f.pendiente ? "calculando…" : f.ms == null ? "—" : `${num(f.ms)} ms${f.mejora > 0 ? ` · −${num(f.mejora)} %` : ""}`}</span></div>
+        <div class="vs-barra"><div class="vs-relleno" style="width:${f.pendiente ? 0 : ancho(f)}%"></div></div>
+        ${f.porque && f.id !== "tu" ? `<div class="vs-porque">${esc(f.porque)}</div>` : ""}
+      </div>
+      ${f.pendiente || f.id === "tu" ? "" : `<button type="button" class="ghost mini-boton vs-copiar" data-id="${f.id}">Copiar</button>`}
+    </div>`;
+  const titular = g
+    ? `<div class="vs-titular"><div class="vs-grande">−${num(g.mejora)} %</div>
+        <div><div class="vs-titular-texto">Tu consulta puede ser <b>${num(g.mejora)} % más rápida</b>: ${esc(g.porque)}</div>
+        <div class="muted mini">${num(tu.ms)} ms → <b>${num(g.ms)} ms</b> (estimado) · la mejor opción es «${esc(g.nombre)}»</div></div></div>`
+    : pendientes.length ? ""
+      : '<div class="vs-titular vs-ok"><div class="vs-titular-texto"><b>Tu consulta ya está bien:</b> el modelo no encontró cómo hacerla más rápida.</div></div>';
+  cont.innerHTML = titular
+    + mejoran.map((f, k) => fila(f, `#${k + 1}`)).join("")
+    + pendientes.map((f) => fila(f, "…")).join("")
+    + fila(tu, "tú")
+    + (sinCambio.length ? `<div class="vs-sin-cambio">Sin cambios: ${sinCambio.map((f) => `${esc(f.corto)}: ${esc(f.porque)}`).join(" · ")}</div>` : "");
+  cont.querySelectorAll(".vs-copiar").forEach((b) => {
+    b.onclick = () => copiar(versiones().find((f) => f.id === b.dataset.id).sql, b);
+  });
 }
 
 function refrescarOptimizado() {
   if (!$("op-opt")) return;
   $("op-opt").textContent = sqlOptimizado();
   $("op-opt-titulo").textContent = tituloOptimizado();
+  pintarVersus();
 }
 
 function resumenV1(ml) {
