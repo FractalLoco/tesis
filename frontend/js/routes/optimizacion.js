@@ -215,7 +215,7 @@ function refrescarOptimizado() {
 function resumenV1(ml) {
   if (!ml.disponible) return "modelo no disponible";
   if (!ml.aplica) return "no aplica a esta consulta";
-  return ml.mejor_es_actual ? "el plan de PostgreSQL ya es el mejor" : `${num(ml.mejora_pct)} % más rápido (estimado)`;
+  return ml.mejor_es_actual ? "se mantiene el plan de PostgreSQL" : `${num(ml.mejora_pct)} % más rápido (estimado)`;
 }
 
 // V2 y V3 se piden apenas termina el análisis. La V3 puede demorar la primera vez
@@ -309,7 +309,7 @@ function bloqueML(ml) {
     </div>
     ${ml.aviso ? `<div class="disabled-note">${esc(ml.aviso)}</div>` : ""}
     <p class="muted mini">${ml.mejor_es_actual
-      ? "El plan que elige PostgreSQL ya es el más rápido entre las variantes evaluadas."
+      ? "Ninguna variante gana lo suficiente según el modelo: se mantiene el plan que elige PostgreSQL."
       : "Una variante del plan sería más rápida: está aplicada en la consulta optimizada."}
       Se evaluaron ${num(ml.variantes_evaluadas)} ${ml.variantes_evaluadas === 1 ? "variante" : "variantes"} solo con EXPLAIN.</p>`;
 }

@@ -3,8 +3,8 @@
 Sobre la consulta del usuario se piden varios planes estimados (EXPLAIN, sin
 ANALYZE: la consulta no se ejecuta) cambiando la configuración del planificador
 con SET LOCAL dentro de una transacción de solo lectura. El modelo estima el
-tiempo de cada plan y se elige el más rápido. El plan "actual" es el que
-PostgreSQL elige con su configuración por defecto.
+tiempo de cada plan y se elige el más rápido, pero solo si gana más que el umbral
+aprendido en el notebook (bloque 8); si no, se queda el plan de PostgreSQL.
 
 Si la consulta aplica o no se decide leyendo ese plan (no el texto SQL): se
 cuentan las tablas recorridas y se revisan los tipos de JOIN.
@@ -12,7 +12,7 @@ cuentan las tablas recorridas y se revisan los tipos de JOIN.
 import itertools
 from collections import Counter
 
-from analizador.analisis import modelo
+from analizador.analisis import indices_ml, modelo
 from analizador.analisis.plan_parser import raiz, recorrer
 from analizador.conexion import get_readonly_connection
 
@@ -132,15 +132,22 @@ def _resultado(**campos) -> dict:
     base.update(campos)
     return base
 
-def evaluar_variantes(explicar) -> dict:
+def _modelo_plan():
+    """Modelo de planes y umbral del notebook; sin ellos, el modelo de la primera etapa."""
+    if indices_ml.disponible():
+        return indices_ml.predecir_ms, indices_ml.cargar()[2]["umbral"]
+    return modelo.predecir_ms, 0.0
+
+def evaluar_variantes(explicar, predecir=None, umbral: float = 0.0) -> dict:
     """explicar(ajustes) devuelve el plan estimado con esos ajustes ({} = por defecto)."""
+    predecir = predecir or modelo.predecir_ms
     actual = explicar({})
     app = evaluar_aplicacion(actual)
     if not app["aplica"]:
         return _resultado(**app)
 
     n = app["n_tablas"]
-    t_actual = modelo.predecir_ms(actual, n)
+    t_actual = predecir(actual, n)
     mejor = (t_actual, actual, {})
     vistas = {_firma(actual)}
     for ajustes in _variantes():
@@ -152,10 +159,13 @@ def evaluar_variantes(explicar) -> dict:
         if firma in vistas or (raiz(plan).get("Total Cost") or 0) >= COSTO_DESACTIVADO:
             continue
         vistas.add(firma)
-        t = modelo.predecir_ms(plan, n)
+        t = predecir(plan, n)
         if t < mejor[0]:
             mejor = (t, plan, ajustes)
 
+    # Cambiar el plan solo vale si el modelo predice una ganancia mayor al umbral.
+    if mejor[0] >= t_actual * (1 - umbral):
+        mejor = (t_actual, actual, {})
     t_mejor, plan_mejor, ajustes_mejor = mejor
     mejora = (t_actual - t_mejor) / t_actual * 100 if t_actual > 0 else 0.0
     return _resultado(
@@ -186,9 +196,10 @@ def _explain(conn, query: str, ajustes: dict) -> dict:
         conn.rollback()
 
 def recomendar_orden_join(query: str, config: dict | None = None) -> dict:
-    if not modelo.disponible():
+    if not (indices_ml.disponible() or modelo.disponible()):
         return _resultado(disponible=False)
+    predecir, umbral = _modelo_plan()
     with get_readonly_connection(config) as conn:
         conn.commit()   # deja fijo el "solo lectura" de la conexión antes de las variantes
-        r = evaluar_variantes(lambda ajustes: _explain(conn, query, ajustes))
+        r = evaluar_variantes(lambda ajustes: _explain(conn, query, ajustes), predecir, umbral)
     return {**r, "sql_optimizado": sql_optimizado(query, r["ajustes"])}
