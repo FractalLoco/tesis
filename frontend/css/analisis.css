@@ -84,6 +84,27 @@
 .pill-ok{background:#dcfce7;color:#166534}
 .pill-no{background:#f3f4f6;color:#6b7280}
 .recom-item.descartado{opacity:.7}
-.pi-motivo{max-width:320px;font-size:.82rem}
 .pi-sql{font-family:var(--mono);font-size:.76rem;white-space:nowrap}
 .pi-marca{width:16px;height:16px;cursor:pointer}
+
+/* ===== Tu consulta contra el modelo (versus) ===== */
+.versus{display:flex;flex-direction:column;gap:8px;margin-bottom:8px}
+.vs-fila{display:flex;align-items:center;gap:12px;border:1px solid var(--line);border-radius:10px;background:var(--surface);padding:10px 12px}
+.vs-fila.vs-gana{border-color:var(--accent-2);background:#f0fdf4}
+.vs-pos{font-weight:700;font-size:.9rem;color:var(--muted);min-width:26px}
+.vs-info{flex:1;min-width:0}
+.vs-cab{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:6px}
+.vs-nombre{font-weight:600;font-size:.88rem}
+.vs-medalla{font-size:.7rem;font-weight:700;border-radius:6px;padding:2px 8px;background:#dcfce7;color:#166534}
+.vs-dato{margin-left:auto;font-size:.82rem;color:var(--text);font-variant-numeric:tabular-nums}
+.vs-barra{height:10px;border-radius:6px;background:var(--surface-2);overflow:hidden}
+.vs-relleno{height:100%;border-radius:6px;background:var(--accent);transition:width .3s ease}
+.vs-tu .vs-relleno{background:#94a3b8}
+.vs-gana .vs-relleno{background:var(--accent-2)}
+.vs-porque{font-size:.78rem;color:var(--muted);margin-top:5px}
+.vs-titular{display:flex;align-items:center;gap:16px;border:1px solid var(--accent-2);background:#f0fdf4;border-radius:12px;padding:14px 16px}
+.vs-titular.vs-ok{border-color:var(--line);background:var(--surface-2)}
+.vs-grande{font-size:1.9rem;font-weight:800;color:#15803d;line-height:1;font-variant-numeric:tabular-nums}
+.vs-titular-texto{font-size:.95rem}
+.vs-tu .vs-pos{font-size:.78rem}
+.vs-sin-cambio{font-size:.8rem;color:var(--muted);padding:2px 4px}

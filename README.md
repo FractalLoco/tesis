@@ -41,8 +41,8 @@ el motor, y todo el cálculo ocurre en su propio servidor.
 | Índices | `/indices` | Todos los índices de la base, con su tamaño y uso |
 | Diagrama de tablas | `/diagrama` | Tablas, relaciones (claves foráneas) e índices conectados |
 | Estadísticas SQL | `/estadisticas` | Monitoreo en vivo: tiempo de respuesta, caché, conexiones |
-| Optimización de consulta | `/optimizacion` | Plan real (`EXPLAIN ANALYZE`) y las tres versiones del modelo en filas desplegables: V1 (plan), V2 (índices) y V3 (índices y plan juntos) |
-| Predicción de índice | `/prediccion` | Sugiere índices (`CREATE INDEX`) a partir del plan estimado |
+| Optimización de consulta | `/optimizacion` | Tu consulta contra la V1 (orden de las tablas) y la V3 (índices y plan juntos), con barras y la versión más rápida lista para copiar. El plan real y el detalle quedan en "Ver detalle técnico" |
+| Predicción de índice | `/prediccion` | Índices que conviene crear (V2 más reglas sobre el plan), cada uno con su mejora y tamaño; el usuario marca cuáles copiar |
 
 Solo se aceptan consultas de lectura (`SELECT`, `WITH`, …) de una sola sentencia: cualquier
 `INSERT`, `UPDATE`, `DELETE` o DDL se rechaza antes de llegar a la base.
@@ -184,13 +184,14 @@ del planificador con `SET LOCAL` en una transacción de solo lectura (`join_coll
 `enable_hashjoin` / `enable_mergejoin` / `enable_nestloop`). El modelo estima el tiempo de cada
 plan y se muestra el actual, el mejor y la mejora estimada.
 
-Los resultados aparecen en tres filas desplegables:
+La V1 y la V3 se comparan en **Optimización de consulta**; la V2 (índices por sí solos) está en
+**Predicción de índice**:
 
 | Versión | Qué decide | Cómo lo hace en la página |
 |---|---|---|
-| **V1** | El plan (orden y métodos de JOIN) | Varias variantes con `SET LOCAL` y `EXPLAIN`; el modelo estima el tiempo de cada una y elige la más rápida |
+| **V1** | El plan (orden y métodos de JOIN) | Varias variantes con `SET LOCAL` y `EXPLAIN`; `modelo_v3.pkl` estima el tiempo de cada una y cambia el plan solo si gana más que el umbral aprendido (30 %), como en el bloque 8 del notebook |
 | **V2** | Qué índices crear | Busca en el plan las columnas de filtros y uniones sin índice (sin claves primarias ni tablas de menos de 1.000 filas). Con el plan y `pg_stats` arma 10 características por columna y `modelo_indices.pkl` predice cuánto mejora la consulta. Recomienda las que mejoran más de 10 % |
-| **V3** | Índices y plan juntos | Arma una **base gemela** con las mismas estadísticas que la base objetivo, en el PostgreSQL de la app. Ahí prueba los candidatos de la V2 como índices hipotéticos (HypoPG) junto con las variantes del plan, combina los dos modelos con los pesos aprendidos y agrega un índice solo si baja el tiempo más del corte aprendido (10 %) |
+| **V3** | Índices y plan juntos | Arma una **base gemela** con las mismas estadísticas que la base objetivo, en el PostgreSQL de la app. Ahí prueba los candidatos de la V2 como índices hipotéticos (HypoPG) junto con las variantes del plan, combina los dos modelos con los pesos aprendidos y agrega un índice solo si baja el tiempo más del corte aprendido (2 %); cambia el plan solo si el modelo predice una mejora mayor al umbral (30 %) |
 
 Ninguna versión ejecuta la consulta ni crea índices en la base objetivo: entregan el
 `CREATE INDEX` para que el usuario decida. La gemela se reutiliza por un día y se puede volver a
@@ -198,11 +199,11 @@ armar con un botón.
 
 | Archivo en `ml/` | Qué es |
 |---|---|
-| `modelo_regresion.pkl` | LightGBM que estima el tiempo de un plan (ms) a partir de 24 características del `EXPLAIN`. Lo usa la app |
+| `modelo_regresion.pkl` | LightGBM de la primera etapa que estima el tiempo de un plan (ms). La V1 lo usa solo si faltan los modelos nuevos |
 | `modelo_ranking.pkl` | LightGBM que ordena planes (LambdaMART). Guardado para más adelante |
 | `features.json` | Nombres y orden de las características que espera el modelo |
 | `modelo_join_order_colab.ipynb` | Notebook de Google Colab que genera los datos, entrena y exporta los modelos |
-| `modelo_v3.pkl` | LightGBM de la versión nueva que estima el tiempo de un plan, entrenado con planes con y sin índices. Lo usan la V2 y la V3 |
+| `modelo_v3.pkl` | LightGBM de la versión nueva que estima el tiempo de un plan, entrenado con planes con y sin índices. Lo usan la V1, la V2 y la V3 |
 | `modelo_indices.pkl` | LightGBM que predice cuánto mejora una consulta con un índice en una columna (V2 y V3) |
 | `parametros_v2_v3.json` | Lo aprendido en validación: umbral, corte y pesos de la combinación, más el orden de las características |
 | `modelo_ml_v1_v2_v3.ipynb` | Notebook de Colab de la versión nueva: 5 bases sintéticas, 300 consultas. V1 elige el plan, V2 recomienda índices, V3 decide índices y plan juntos en una base gemela con HypoPG (solo lectura sobre el servidor). Termina comparando con reglas típicas de una persona |

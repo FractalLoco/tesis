@@ -116,6 +116,7 @@ def test_si_no_aplica_no_llama_al_modelo(monkeypatch):
 
 def test_sin_modelo_no_se_conecta_a_la_base(monkeypatch):
     monkeypatch.setattr(modelo, "disponible", lambda: False)
+    monkeypatch.setattr(orden_join.indices_ml, "disponible", lambda: False)
     monkeypatch.setattr(orden_join, "get_readonly_connection", lambda *a: pytest.fail("no debía conectar"))
     assert orden_join.recomendar_orden_join("SELECT 1") == orden_join._resultado(disponible=False)
 
@@ -129,3 +130,14 @@ def test_la_consulta_optimizada_se_puede_copiar_y_pegar():
     assert sql.splitlines()[1:] == [
         "CREATE INDEX idx_t_a ON t (a);", "", "-- Consulta con el plan recomendado", "BEGIN;",
         "SET LOCAL join_collapse_limit = 1;", "SET LOCAL enable_hashjoin = off;", "SELECT 1;", "COMMIT;"]
+
+def test_solo_cambia_el_plan_si_gana_mas_que_el_umbral(monkeypatch):
+    # Con umbral 30 %: una variante 25 % más rápida no alcanza; una 50 % más rápida sí.
+    defecto = cadena(CUATRO, costo="defecto")
+    otro = cadena(CUATRO, "Merge Join", costo="otro")
+    def explicar(ajustes):
+        return otro if ajustes else defecto
+    r = orden_join.evaluar_variantes(explicar, lambda plan, n: {"defecto": 100.0, "otro": 75.0}[plan["costo"]], 0.3)
+    assert r["mejor_es_actual"] is True and r["mejora_pct"] == 0.0 and r["ajustes"] == {}
+    r = orden_join.evaluar_variantes(explicar, lambda plan, n: {"defecto": 100.0, "otro": 50.0}[plan["costo"]], 0.3)
+    assert r["mejor_es_actual"] is False and r["mejora_pct"] == 50.0

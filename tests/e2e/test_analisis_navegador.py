@@ -24,10 +24,10 @@ def test_optimizacion_muestra_el_plan_y_la_recomendacion(conectado: Page):
     expect(resultado).to_contain_text("Lo que más demora es el paso")
     # Bloque del modelo de ML con el orden de JOIN recomendado.
     expect(resultado).to_contain_text("Mejor tiempo estimado")
-    # V1, V2 y V3 en filas desplegables; la V2 se calcula sola y deja de decir "calculando".
-    expect(resultado).to_contain_text("Índices recomendados por el modelo")
+    # Tu consulta contra las versiones del modelo; la V3 se calcula sola y deja de decir "calculando".
+    expect(conectado.locator("#op-versus")).to_contain_text("Tu consulta")
     expect(resultado).to_contain_text("Índices y plan juntos (base gemela)")
-    expect(conectado.locator("#v2-res")).not_to_have_text("calculando…", timeout=15000)
+    expect(conectado.locator("#v3-res")).not_to_have_text("calculando…", timeout=60000)
 
 def test_prediccion_sugiere_un_indice(conectado: Page):
     ir_a(conectado, "Predicción de índice")
