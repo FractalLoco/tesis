@@ -190,7 +190,7 @@ Los resultados aparecen en tres filas desplegables:
 |---|---|---|
 | **V1** | El plan (orden y métodos de JOIN) | Varias variantes con `SET LOCAL` y `EXPLAIN`; el modelo estima el tiempo de cada una y elige la más rápida |
 | **V2** | Qué índices crear | Busca en el plan las columnas de filtros y uniones sin índice (sin claves primarias ni tablas de menos de 1.000 filas). Con el plan y `pg_stats` arma 10 características por columna y `modelo_indices.pkl` predice cuánto mejora la consulta. Recomienda las que mejoran más de 10 % |
-| **V3** | Índices y plan juntos | Arma una **base gemela** con las mismas estadísticas que la base objetivo, en el PostgreSQL de la app. Ahí prueba los candidatos de la V2 como índices hipotéticos (HypoPG) junto con las variantes del plan, combina los dos modelos con los pesos aprendidos y agrega un índice solo si baja el tiempo más del corte aprendido (10 %) |
+| **V3** | Índices y plan juntos | Arma una **base gemela** con las mismas estadísticas que la base objetivo, en el PostgreSQL de la app. Ahí prueba los candidatos de la V2 como índices hipotéticos (HypoPG) junto con las variantes del plan, combina los dos modelos con los pesos aprendidos y agrega un índice solo si baja el tiempo más del corte aprendido (2 %); cambia el plan solo si el modelo predice una mejora mayor al umbral (30 %) |
 
 Ninguna versión ejecuta la consulta ni crea índices en la base objetivo: entregan el
 `CREATE INDEX` para que el usuario decida. La gemela se reutiliza por un día y se puede volver a

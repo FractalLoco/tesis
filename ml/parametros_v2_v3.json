@@ -37,9 +37,9 @@
     "n_tablas",
     "es_tabla_mas_grande"
   ],
-  "umbral": 0.0,
+  "umbral": 0.3,
   "presupuesto": 0.3,
-  "corte": 0.05,
-  "peso_plan": 0.7459209211854434,
-  "peso_indice": 0.4035855862103823
+  "corte": 0.02,
+  "peso_plan": 0.39092558663376664,
+  "peso_indice": 0.6222959323930792
 }
