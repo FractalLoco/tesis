@@ -75,13 +75,12 @@ export function render(app) {
   app.innerHTML = `
     <div class="pagina-cab">
       <h2>Optimización de consulta</h2>
-      <p class="muted">Pega una consulta de solo lectura: te devolvemos la consulta optimizada lista para copiar
-        y te explicamos, paso a paso, qué hizo PostgreSQL y cuánto demoró de verdad.</p>
+      <p class="muted">Pega una consulta de solo lectura y obtén la versión optimizada, lista para copiar.</p>
     </div>
     <div class="editor-sql">
       <textarea id="op-sql" rows="6" spellcheck="false" placeholder="${esc(ejemplo())}"></textarea>
       <div class="editor-barra">
-        <button id="op-ejecutar" type="button">Analizar plan</button>
+        <button id="op-ejecutar" type="button">Optimizar</button>
         <button id="op-ejemplo" type="button" class="ghost">Usar ejemplo</button>
         <span id="op-estado" class="editor-estado"></span>
       </div>
@@ -109,7 +108,7 @@ async function ejecutar() {
   const token = vigencia;
   const boton = $("op-ejecutar");
   boton.disabled = true;
-  $("op-estado").textContent = "Ejecutando EXPLAIN ANALYZE…";
+  $("op-estado").textContent = "Optimizando…";
   $("op-error").innerHTML = "";
   try {
     const resultado = esDemo() ? analizarDemo(sql) : await api.analizar(sql);
@@ -136,15 +135,21 @@ function pintarResultado(r, sql) {
   const ml = r.recomendacion_ml || {};
   const pasos = a.arbol ? pasosDelPlan(a.arbol) : [];
   estado = { sql, v1: ml, v2: undefined, v3: undefined };
+  // A la vista solo el resultado; lo técnico queda en una sección cerrada.
   $("op-resultado").innerHTML = `
+    <div class="sub-titulo">Consulta optimizada</div>
+    <p class="muted mini">Cópiala y pégala tal cual en tu cliente SQL (psql, DBeaver, pgAdmin).</p>
+    ${cajaSQL("op-opt", sqlOptimizado(), esDemo() ? "modo demo: sin modelo" : "calculando con el modelo…")}
+    <p class="muted mini">Ningún índice se crea solo: tú decides si corres el <code>CREATE INDEX</code>.</p>
+    <details class="version detalle-tecnico">
+      <summary><span class="ver-nombre">Ver detalle técnico</span>
+        <span class="ver-res">plan de PostgreSQL y versiones del modelo</span></summary>
+      <div class="ver-cuerpo">
     <div class="stats-grid plan-resumen">
       <div class="stat-card"><div class="stat-label">Tiempo real</div><div class="stat-value">${num(a.tiempo_real_ms)} <small>ms</small></div></div>
       <div class="stat-card"><div class="stat-label">Filas que devuelve</div><div class="stat-value">${num(a.arbol?.filas_reales)}</div></div>
       <div class="stat-card"><div class="stat-label">Pasos</div><div class="stat-value">${num(pasos.length)}</div></div>
     </div>
-    <div class="sub-titulo">Consulta optimizada</div>
-    <p class="muted mini">Cópiala y pégala tal cual en tu cliente SQL (psql, DBeaver, pgAdmin).</p>
-    ${cajaSQL("op-opt", sqlOptimizado(), esDemo() ? "modo demo: sin modelo" : "calculando con el modelo…")}
     <div class="sub-titulo">Plan de ejecución</div>
     <p class="muted mini">Lo que hizo PostgreSQL para responder, en orden.</p>
     ${pasos.length ? veredicto(pasos, a.tiempo_real_ms) + `<ol class="pasos">${pasos.map(pasoHTML).join("")}</ol>`
@@ -170,7 +175,8 @@ function pintarResultado(r, sql) {
         <span class="ver-res" id="v3-res">${esDemo() ? "no disponible en modo demo" : "calculando…"}</span></summary>
       <div class="ver-cuerpo" id="v3-cuerpo"></div>
     </details>
-    <p class="muted mini">Ningún índice se crea solo: tú decides si corres el <code>CREATE INDEX</code>.</p>`;
+      </div>
+    </details>`;
   activarCopiar($("op-resultado"));
   if (!esDemo()) cargarVersiones(sql);
 }

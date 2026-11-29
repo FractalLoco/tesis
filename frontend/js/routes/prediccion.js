@@ -23,9 +23,7 @@ export function render(app) {
   app.innerHTML = `
     <div class="pagina-cab">
       <h2>Predicción de índice</h2>
-      <p class="muted">Pega una consulta (o aprieta el botón con el ejemplo) y te decimos qué índices crear, con el SQL
-        listo para copiar. Lo decide el modelo de ML junto con reglas sobre el plan; la consulta no se ejecuta
-        y ningún índice se crea solo.</p>
+      <p class="muted">Pega una consulta y obtén los índices que conviene crear, listos para copiar.</p>
     </div>
     <div class="editor-sql">
       <textarea id="pi-sql" rows="6" spellcheck="false" placeholder="${esc(ejemplo())}"></textarea>
@@ -109,21 +107,19 @@ function pintarResultado(lista, reglas, modelo) {
   const filas = lista.map((r, i) => `
     <tr class="${r.crear ? "ver-elegido" : ""}">
       <td><input type="checkbox" class="pi-marca" data-i="${i}" ${r.crear ? "checked" : ""} aria-label="Elegir ${esc(r.tabla)}.${esc(r.columna)}"></td>
-      <td><code>${esc(r.tabla)}.${esc(r.columna)}</code></td>
+      <td title="${esc((r.motivos || []).join(" "))}"><code>${esc(r.tabla)}.${esc(r.columna)}</code></td>
       <td>${etiqueta(r)}</td>
       <td>${r.mb != null ? `${num(r.mb)} MB` : "—"}</td>
-      <td class="pi-motivo">${esc((r.motivos || [])[0] || "")}${(r.motivos || []).length > 1
-        ? `<div class="muted mini">${(r.motivos || []).slice(1).map(esc).join("<br>")}</div>` : ""}</td>
       <td><code class="pi-sql">${esc(r.sql_sugerido)}</code></td>
       <td><button type="button" class="ghost mini-boton pi-copiar-uno" data-i="${i}">Copiar</button></td>
     </tr>`).join("");
   $("pi-resultado").innerHTML = `
     ${cajaSQL("pi-copiar", "", "")}
     <div class="tabla-wrap ver-tabla"><table class="data">
-      <thead><tr><th></th><th>Índice en</th><th>Mejora</th><th>Tamaño</th><th>Por qué</th><th>SQL</th><th></th></tr></thead>
+      <thead><tr><th></th><th>Índice en</th><th>Mejora</th><th>Tamaño</th><th>SQL</th><th></th></tr></thead>
       <tbody>${filas}</tbody></table></div>
     <p class="muted mini">${modelo?.disponible
-      ? "Marca los índices que quieras y copia el bloque de arriba. La mejora la predice el modelo de índices (V2); vienen marcados los que superan 10 %."
+      ? "Marca los índices que quieras y copia el bloque de arriba. Ningún índice se crea solo."
       : esc(reglas.nota || "")}</p>`;
   const marcas = [...document.querySelectorAll(".pi-marca")];
   const actualizar = () => {
